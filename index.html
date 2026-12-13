@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visual — видеоредактор в браузере</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c5cff'/%3E%3Cpath d='M12 9l12 7-12 7z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo"></span>Visual</div>
+    <div class="top-actions">
+      <label class="inline">
+        <span>Формат</span>
+        <select id="resolution">
+          <option value="1280x720">1280×720 (16:9)</option>
+          <option value="1920x1080">1920×1080 (16:9)</option>
+          <option value="1080x1920">1080×1920 (9:16)</option>
+          <option value="1080x1080">1080×1080 (1:1)</option>
+          <option value="854x480">854×480 (быстрый)</option>
+        </select>
+      </label>
+      <button id="btnExport" class="primary">Экспорт</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel library">
+      <h2>Медиа</h2>
+      <div class="lib-actions">
+        <label class="btn" for="fileInput">+ Импорт</label>
+        <input id="fileInput" type="file" accept="video/*,audio/*,image/*" multiple hidden>
+        <button id="btnAddText" class="btn">+ Текст</button>
+      </div>
+      <div id="assetList" class="asset-list"></div>
+    </aside>
+
+    <section class="preview">
+      <div class="stage">
+        <canvas id="canvas" width="1280" height="720"></canvas>
+        <div id="emptyHint" class="empty">
+          <div>
+            <strong>Добавьте файлы</strong>
+            <span>Перетащите видео, аудио или картинки в окно<br>или нажмите «+ Импорт»</span>
+          </div>
+        </div>
+      </div>
+      <div class="transport">
+        <button id="btnStart" title="В начало (Home)">⏮</button>
+        <button id="btnPlay" class="play" title="Пуск / пауза (Пробел)">▶</button>
+        <span id="timeLabel" class="time">00:00.00 / 00:00.00</span>
+      </div>
+    </section>
+
+    <aside class="panel inspector-panel">
+      <h2>Свойства</h2>
+      <div id="inspector"></div>
+    </aside>
+  </main>
+
+  <section class="timeline">
+    <div class="tl-toolbar">
+      <button id="btnSplit" title="Разрезать клип на указателе (S)">✂ Разрезать</button>
+      <button id="btnDelete" title="Удалить клип (Delete)">🗑 Удалить</button>
+      <span class="spacer"></span>
+      <label class="inline">
+        <span>Масштаб</span>
+        <input id="zoom" type="range" min="20" max="300" value="80">
+      </label>
+    </div>
+    <div class="tl-scroll" id="tlScroll">
+      <div class="tl-inner" id="tlInner">
+        <div class="tl-row ruler-row">
+          <div class="tl-label"></div>
+          <div class="tl-lane ruler" id="ruler"></div>
+        </div>
+        <div class="tl-row">
+          <div class="tl-label">Видео</div>
+          <div class="tl-lane" data-track="video"></div>
+        </div>
+        <div class="tl-row">
+          <div class="tl-label">Текст</div>
+          <div class="tl-lane" data-track="text"></div>
+        </div>
+        <div class="tl-row">
+          <div class="tl-label">Аудио</div>
+          <div class="tl-lane" data-track="audio"></div>
+        </div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="overlay" class="overlay" hidden>
+    <div class="card">
+      <h3>Экспорт видео</h3>
+      <p>Рендер идёт в реальном времени — не закрывайте и не сворачивайте вкладку.</p>
+      <progress id="ovBar" max="1" value="0"></progress>
+      <div class="ov-actions"><button id="ovCancel">Отмена</button></div>
+    </div>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "visual",
+  "version": "0.1.0",
+  "description": "Visual — видеоредактор в браузере без сборки и зависимостей",
+  "private": true,
+  "scripts": {
+    "start": "npx --yes serve -l 8080 ."
+  },
+  "keywords": ["video-editor", "canvas", "webaudio", "mediarecorder"],
+  "license": "MIT"
+}
