@@ -89,6 +89,100 @@ final class FrameGeneratorTests: XCTestCase {
         return result
     }
 
+    // MARK: - математика без Vision
+
+    private func noise() -> [UInt8] {
+        var seed: UInt32 = 12345
+        var bg = [UInt8](repeating: 0, count: size * size)
+        for i in 0..<bg.count {
+            seed = seed &* 1664525 &+ 1013904223
+            bg[i] = UInt8((seed >> 24) % 80)
+        }
+        return bg
+    }
+
+    private func frameBuffer(x0: Int) -> CVPixelBuffer {
+        let pb = FrameGenerator.newBuffer(w: size, h: size)!
+        let bg = noise()
+        CVPixelBufferLockBaseAddress(pb, [])
+        let base = CVPixelBufferGetBaseAddress(pb)!.assumingMemoryBound(to: UInt8.self)
+        let bpr = CVPixelBufferGetBytesPerRow(pb)
+        for y in 0..<size {
+            for x in 0..<size {
+                let o = base + y * bpr + x * 4
+                var v = bg[y * size + x]
+                if x >= x0 && x < x0 + squareSize && y >= 100 && y < 100 + squareSize { v = 255 }
+                o[0] = v; o[1] = v; o[2] = v; o[3] = 255
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(pb, [])
+        return pb
+    }
+
+    private func flowBuffer(ux: Float, xRange: Range<Int>, yRange: Range<Int>) -> CVPixelBuffer {
+        var out: CVPixelBuffer?
+        CVPixelBufferCreate(nil, size, size, kCVPixelFormatType_TwoComponent32Float, nil, &out)
+        let pb = out!
+        CVPixelBufferLockBaseAddress(pb, [])
+        let base = CVPixelBufferGetBaseAddress(pb)!.assumingMemoryBound(to: Float.self)
+        let stride = CVPixelBufferGetBytesPerRow(pb) / 4
+        for y in 0..<size {
+            for x in 0..<size {
+                let p = base + y * stride + x * 2
+                let inside = xRange.contains(x) && yRange.contains(y)
+                p[0] = inside ? ux : 0
+                p[1] = 0
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(pb, [])
+        return pb
+    }
+
+    private func whiteStats(_ pb: CVPixelBuffer) -> (count: Int, cx: Double) {
+        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        let base = CVPixelBufferGetBaseAddress(pb)!.assumingMemoryBound(to: UInt8.self)
+        let bpr = CVPixelBufferGetBytesPerRow(pb)
+        var count = 0
+        var sumX = 0.0
+        for y in 0..<CVPixelBufferGetHeight(pb) {
+            for x in 0..<CVPixelBufferGetWidth(pb) {
+                let p = base + y * bpr + x * 4
+                if p[0] > 200 && p[1] > 200 && p[2] > 200 { count += 1; sumX += Double(x) }
+            }
+        }
+        return (count, count > 0 ? sumX / Double(count) : -1)
+    }
+
+    /// Поток задан вручную. Проверяем и сам синтез кадра, и автоподбор знака потока
+    /// (Vision может отдавать поток в обратную сторону).
+    func testWarpMathAndSignCalibrationWithSyntheticFlow() {
+        let a = frameBuffer(x0: 20)
+        let b = frameBuffer(x0: 28)
+        let cases: [(ux: Float, sign: Float)] = [(-8, 1), (8, -1)]
+        for c in cases {
+            let flow = flowBuffer(ux: c.ux, xRange: 20..<52, yRange: 100..<124)
+            let info = FrameGenerator.analyze(a: a, b: b, flow: flow)
+            XCTAssertEqual(info.bestSign, c.sign, "знак потока при ux=\(c.ux)")
+            XCTAssertFalse(info.sceneCut)
+
+            let out = FrameGenerator.newBuffer(w: size, h: size)!
+            FrameGenerator.synthesize(a: a, b: b, flow: flow, hold: false, t: 0.5, sign: info.bestSign ?? 1, out: out)
+            let st = whiteStats(out)
+            XCTAssertEqual(st.cx, 35.5, accuracy: 1.5, "центр квадрата при ux=\(c.ux)")
+            XCTAssertGreaterThan(st.count, 540, "квадрат остался целым при ux=\(c.ux): \(st.count)")
+        }
+    }
+
+    func testSceneCutHoldsFrame() {
+        let a = frameBuffer(x0: 20)
+        let white = FrameGenerator.newBuffer(w: size, h: size)!
+        CVPixelBufferLockBaseAddress(white, [])
+        memset(CVPixelBufferGetBaseAddress(white)!, 255, CVPixelBufferGetBytesPerRow(white) * size)
+        CVPixelBufferUnlockBaseAddress(white, [])
+        XCTAssertTrue(FrameGenerator.analyze(a: a, b: white, flow: nil).sceneCut)
+    }
+
     func testFrameGenerationDoublesFrames() async throws {
         let src = Storage.url("fg-src-\(UUID().uuidString).mov")
         let out = Storage.url("fg-out-\(UUID().uuidString).mov")

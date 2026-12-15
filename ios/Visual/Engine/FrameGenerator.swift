@@ -188,7 +188,7 @@ enum FrameGenerator {
 
     // MARK: - кадры
 
-    private static func newBuffer(w: Int, h: Int) -> CVPixelBuffer? {
+    static func newBuffer(w: Int, h: Int) -> CVPixelBuffer? {
         var out: CVPixelBuffer?
         let attrs: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
         CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &out)
@@ -271,7 +271,7 @@ enum FrameGenerator {
 
     /// Средний сдвиг, подбор знака потока и определение смены плана.
     /// Поток u(x) должен давать B(x) ≈ A(x + u(x)); у Vision знак/сетка могут отличаться — проверяем по ошибке.
-    private static func analyze(a: CVPixelBuffer, b: CVPixelBuffer, flow: CVPixelBuffer?) -> (bestSign: Float?, sceneCut: Bool) {
+    static func analyze(a: CVPixelBuffer, b: CVPixelBuffer, flow: CVPixelBuffer?) -> (bestSign: Float?, sceneCut: Bool) {
         CVPixelBufferLockBaseAddress(a, .readOnly)
         CVPixelBufferLockBaseAddress(b, .readOnly)
         defer {
@@ -297,7 +297,7 @@ enum FrameGenerator {
         }
         defer { if let f = flow { CVPixelBufferUnlockBaseAddress(f, .readOnly) } }
 
-        var diff: Float = 0, errPlus: Float = 0, errMinus: Float = 0, mag: Float = 0
+        var diff: Float = 0, errPlus: Float = 0, errMinus: Float = 0
         var n: Float = 0
         let sxk = Float(w) / Float(fw), syk = Float(h) / Float(fh)
         var y = 2
@@ -311,7 +311,6 @@ enum FrameGenerator {
                     let fx = min(fw - 1, x * fw / w), fy = min(fh - 1, y * fh / h)
                     let p = F + fy * fstride + fx * 2
                     let ux = p[0] * sxk, uy = p[1] * syk
-                    mag += abs(ux) + abs(uy)
                     let m = bilinear(A, ba, w, h, Float(x) + ux, Float(y) + uy)
                     let q = bilinear(A, ba, w, h, Float(x) - ux, Float(y) - uy)
                     errPlus += (abs(m.0 - Float(bp[0])) + abs(m.1 - Float(bp[1])) + abs(m.2 - Float(bp[2]))) / 3
@@ -325,13 +324,13 @@ enum FrameGenerator {
         guard n > 0 else { return (nil, false) }
         let cut = diff / n > 38
         var best: Float?
-        if fPtr != nil, mag / n > 0.3, abs(errPlus - errMinus) / n > 0.05 {
+        if fPtr != nil, abs(errPlus - errMinus) / n > 0.05 {
             best = errPlus <= errMinus ? 1 : -1
         }
         return (best, cut)
     }
 
-    private static func synthesize(a: CVPixelBuffer, b: CVPixelBuffer, flow: CVPixelBuffer?, hold: Bool,
+    static func synthesize(a: CVPixelBuffer, b: CVPixelBuffer, flow: CVPixelBuffer?, hold: Bool,
                                    t: Float, sign: Float, out: CVPixelBuffer) {
         CVPixelBufferLockBaseAddress(a, .readOnly)
         CVPixelBufferLockBaseAddress(b, .readOnly)
