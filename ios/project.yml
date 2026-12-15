@@ -1,0 +1,54 @@
+name: Visual
+options:
+  bundleIdPrefix: app.visual
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Visual:
+    type: application
+    platform: iOS
+    sources:
+      - Visual
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Visual
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiresFullScreen: true
+        NSPhotoLibraryUsageDescription: Visual берёт видео и фото из вашей галереи для монтажа.
+        NSPhotoLibraryAddUsageDescription: Visual сохраняет готовое видео в вашу галерею.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.visual.editor
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_TESTABILITY: YES
+  VisualTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - VisualTests
+    dependencies:
+      - target: Visual
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.visual.editor.tests
+schemes:
+  Visual:
+    build:
+      targets:
+        Visual: all
+    test:
+      targets:
+        - VisualTests

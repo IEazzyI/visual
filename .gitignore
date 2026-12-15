@@ -3,3 +3,11 @@ node_modules/
 *.log
 *.webm
 *.mp4
+
+# iOS
+ios/Visual.xcodeproj/
+ios/build/
+ios/Payload/
+ios/*.ipa
+ios/TestResults.xcresult/
+xcuserdata/

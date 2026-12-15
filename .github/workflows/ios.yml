@@ -1,0 +1,60 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Тесты на симуляторе
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установить XcodeGen
+        run: brew install xcodegen
+      - name: Сгенерировать проект
+        working-directory: ios
+        run: xcodegen generate
+      - name: Запустить тесты
+        working-directory: ios
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+[A-Za-z ]*' | sed 's/ *$//')
+          echo "Симулятор: $DEVICE"
+          xcodebuild test -project Visual.xcodeproj -scheme Visual \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tail -n 150
+
+  build:
+    name: Сборка .ipa
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установить XcodeGen
+        run: brew install xcodegen
+      - name: Сгенерировать проект
+        working-directory: ios
+        run: xcodegen generate
+      - name: Собрать приложение
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Visual.xcodeproj -scheme Visual -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -n 150
+      - name: Упаковать .ipa
+        working-directory: ios
+        run: |
+          rm -rf Payload Visual.ipa
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Visual.app Payload/
+          zip -qry Visual.ipa Payload
+          ls -la Visual.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Visual-ipa
+          path: ios/Visual.ipa
