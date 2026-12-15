@@ -2,10 +2,11 @@ import SwiftUI
 import PhotosUI
 
 enum Tool: String {
-    case speed, volume, fade, filter, transform, text
+    case speed, volume, fade, filter, transform, text, frames
 
     var title: String {
         switch self {
+        case .frames: return "Генерация кадров"
         case .speed: return "Скорость"
         case .volume: return "Громкость"
         case .fade: return "Плавность"
@@ -64,7 +65,23 @@ struct EditorView: View {
     }
 
     @ViewBuilder private var toastView: some View {
-        if store.busy {
+        if let g = store.generation {
+            VStack(spacing: 6) {
+                HStack {
+                    Image(systemName: "sparkles")
+                    Text("Генерация кадров · \(Int(g.progress * 100))%").font(.footnote.weight(.semibold))
+                    Spacer()
+                    Button("Отмена") { store.cancelGeneration() }
+                        .font(.footnote.weight(.semibold)).foregroundColor(Theme.accent)
+                }
+                ProgressView(value: g.progress).tint(Theme.accent)
+            }
+            .padding(12)
+            .background(Theme.panel2)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 16)
+            .padding(.top, 50)
+        } else if store.busy {
             Label("Загрузка…", systemImage: "arrow.down.circle")
                 .font(.footnote)
                 .padding(.horizontal, 14).padding(.vertical, 8)

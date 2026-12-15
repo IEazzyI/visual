@@ -20,8 +20,16 @@ final class ProjectStore: ObservableObject {
     @Published var canRedo = false
     @Published var busy = false
     @Published var message: String?
+    @Published var generation: GenerationState?
+
+    struct GenerationState: Equatable {
+        var clipID: UUID
+        var progress: Double
+        var factor: Int
+    }
 
     let player = PlayerController()
+    private var genTask: Task<Void, Never>?
 
     private var undoStack: [Project] = []
     private var redoStack: [Project] = []
@@ -450,6 +458,68 @@ final class ProjectStore: ObservableObject {
         case .clip(let id): updateClip(id) { $0.posX = cx; $0.posY = cy }
         case .text(let id): updateText(id) { $0.posX = cx; $0.posY = cy }
         }
+    }
+
+    // MARK: - генерация кадров
+
+    func generateFrames(for id: UUID, factor: Int) {
+        guard generation == nil, let c = clip(id), let m = project.item(c.mediaID), m.kind == .video else { return }
+        player.pause()
+        generation = GenerationState(clipID: id, progress: 0, factor: factor)
+        let fileName = UUID().uuidString + ".mov"
+        let src = Storage.url(m.fileName)
+        let out = Storage.url(fileName)
+        genTask = Task {
+            do {
+                let r = try await FrameGenerator.generate(
+                    source: src, start: c.sourceStart, duration: c.sourceDuration, factor: factor,
+                    hasAudio: m.hasAudio, output: out) { p in
+                    DispatchQueue.main.async {
+                        if self.generation?.clipID == id { self.generation?.progress = p }
+                    }
+                }
+                await MainActor.run { self.finishGeneration(id: id, original: c, source: m, fileName: fileName, result: r) }
+            } catch is CancellationError {
+                await MainActor.run {
+                    self.generation = nil
+                    self.toast("Генерация кадров отменена")
+                }
+            } catch {
+                await MainActor.run {
+                    self.generation = nil
+                    self.toast("Не удалось создать кадры: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func cancelGeneration() {
+        genTask?.cancel()
+    }
+
+    private func finishGeneration(id: UUID, original: Clip, source: MediaItem, fileName: String, result: FrameGenerator.Output) {
+        generation = nil
+        // если клип за это время изменили или удалили, результат не подставляем
+        guard let now = clip(id), now.mediaID == original.mediaID,
+              now.sourceStart == original.sourceStart, now.sourceDuration == original.sourceDuration else {
+            try? FileManager.default.removeItem(at: Storage.url(fileName))
+            toast("Клип изменили во время генерации — результат отброшен")
+            return
+        }
+        let media = MediaItem(name: source.name, kind: .video, fileName: fileName, duration: result.duration,
+                              width: source.width, height: source.height,
+                              hasAudio: result.hasAudio, fps: result.fps)
+        checkpoint()
+        project.media.append(media)
+        updateClip(id) {
+            $0.mediaID = media.id
+            $0.sourceStart = 0
+            $0.sourceDuration = result.duration
+        }
+        loadThumb(media)
+        toast(result.usedFlow
+              ? "Готово: \(Int(result.fps)) кадров/с"
+              : "Готово, но оптический поток недоступен: кадры смешаны. Результат хуже, чем обычно.")
     }
 
     // MARK: - обрезка краёв

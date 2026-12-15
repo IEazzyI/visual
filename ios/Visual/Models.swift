@@ -14,6 +14,27 @@ struct MediaItem: Codable, Identifiable, Equatable {
     var width: Double
     var height: Double
     var hasAudio: Bool
+    var fps: Double = 30
+}
+
+// Свой декодер, чтобы старые сохранённые проекты (без fps) продолжали открываться.
+extension MediaItem {
+    enum CodingKeys: String, CodingKey {
+        case id, name, kind, fileName, duration, width, height, hasAudio, fps
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(MediaKind.self, forKey: .kind)
+        fileName = try c.decode(String.self, forKey: .fileName)
+        duration = try c.decode(Double.self, forKey: .duration)
+        width = try c.decode(Double.self, forKey: .width)
+        height = try c.decode(Double.self, forKey: .height)
+        hasAudio = try c.decode(Bool.self, forKey: .hasAudio)
+        fps = try c.decodeIfPresent(Double.self, forKey: .fps) ?? 30
+    }
 }
 
 enum FilterPreset: String, Codable, CaseIterable, Identifiable {

@@ -50,17 +50,19 @@ enum MediaProbe {
         let asset = AVURLAsset(url: url)
         let dur = try await asset.load(.duration).seconds
         guard dur.isFinite, dur > 0 else { throw MediaError.unreadable }
-        var w = 0.0, h = 0.0
+        var w = 0.0, h = 0.0, fps = 30.0
         if kind == .video, let vt = try await asset.loadTracks(withMediaType: .video).first {
             let size = try await vt.load(.naturalSize)
             let tf = try await vt.load(.preferredTransform)
             let s = size.applying(tf)
             w = abs(Double(s.width))
             h = abs(Double(s.height))
+            let nominal = try await vt.load(.nominalFrameRate)
+            if nominal > 0 { fps = Double(nominal) }
         }
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         return MediaItem(name: name, kind: kind, fileName: url.lastPathComponent,
-                         duration: dur, width: w, height: h, hasAudio: !audioTracks.isEmpty)
+                         duration: dur, width: w, height: h, hasAudio: !audioTracks.isEmpty, fps: fps)
     }
 }
 

@@ -78,6 +78,9 @@ struct BottomBar: View {
             ToolButton(icon: "arrow.up.left.and.arrow.down.right", title: "Положение") { tool = .transform }
         }
         ToolButton(icon: "speedometer", title: "Скорость") { tool = .speed }
+        if store.project.item(c.mediaID)?.kind == .video {
+            ToolButton(icon: "sparkles", title: "Кадры") { tool = .frames }
+        }
         if store.project.item(c.mediaID)?.hasAudio ?? false {
             ToolButton(icon: "speaker.wave.2", title: "Громкость") { tool = .volume }
         }
@@ -139,6 +142,52 @@ struct ToolPanel: View {
             if let id = store.selectedClipID { FilterPanel(id: id) }
         case .transform:
             if let id = store.selectedClipID { TransformPanel(id: id) }
+        case .frames:
+            if let id = store.selectedClipID { FrameGenPanel(id: id) }
+        }
+    }
+}
+
+struct FrameGenPanel: View {
+    @EnvironmentObject var store: ProjectStore
+    let id: UUID
+    @State private var factor = 2
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let g = store.generation, g.clipID == id {
+                ProgressView(value: g.progress).tint(Theme.accent)
+                HStack {
+                    Text("Дорисовываю кадры… \(Int(g.progress * 100))%")
+                        .font(.footnote.monospacedDigit())
+                    Spacer()
+                    Button("Отмена") { store.cancelGeneration() }
+                        .font(.footnote.weight(.semibold)).foregroundColor(Theme.accent)
+                }
+                Text("Можно закрыть панель: процесс продолжится, прогресс виден вверху экрана.")
+                    .font(.caption).foregroundColor(Theme.muted)
+            } else {
+                let fps = store.clip(id).flatMap { store.project.item($0.mediaID)?.fps } ?? 30
+                Text("Приложение дорисует промежуточные кадры между соседними: видео станет плавнее, а замедление перестанет дёргаться. Исходный клип остаётся в проекте, результат можно отменить кнопкой «Отменить».")
+                    .font(.footnote).foregroundColor(Theme.muted)
+                Picker("Во сколько раз", selection: $factor) {
+                    Text("×2").tag(2)
+                    Text("×3").tag(3)
+                    Text("×4").tag(4)
+                }
+                .pickerStyle(.segmented)
+                Text(String(format: "%.0f → %.0f кадров/с (обработка до 1280 px по длинной стороне)", fps, fps * Double(factor)))
+                    .font(.footnote.monospacedDigit())
+                Button {
+                    store.generateFrames(for: id, factor: factor)
+                } label: {
+                    Label("Сгенерировать кадры", systemImage: "sparkles")
+                        .font(.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 11)
+                        .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .disabled(store.generation != nil)
+            }
         }
     }
 }

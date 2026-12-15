@@ -235,7 +235,9 @@ enum CompositionBuilder {
         let size = project.aspect.size
         let vc = AVMutableVideoComposition()
         vc.customVideoCompositorClass = VisualCompositor.self
-        vc.frameDuration = CMTime(value: 1, timescale: 30)
+        // 60 кадров/с, если в проекте есть клипы с досозданными кадрами, иначе 30
+        let usedFps = (project.main + project.overlays).compactMap { project.item($0.mediaID)?.fps }.max() ?? 30
+        vc.frameDuration = CMTime(value: 1, timescale: usedFps >= 50 ? 60 : 30)
         vc.renderSize = CGSize(width: (size.width * renderScale / 2).rounded() * 2,
                                height: (size.height * renderScale / 2).rounded() * 2)
         vc.instructions = instructions
