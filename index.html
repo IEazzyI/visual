@@ -2,25 +2,33 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#15171e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Visual">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <title>Visual — видеоредактор в браузере</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c5cff'/%3E%3Cpath d='M12 9l12 7-12 7z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body data-tab="timeline">
   <header class="topbar">
     <div class="brand"><span class="logo"></span>Visual</div>
     <div class="top-actions">
-      <label class="inline">
-        <span>Формат</span>
-        <select id="resolution">
-          <option value="1280x720">1280×720 (16:9)</option>
-          <option value="1920x1080">1920×1080 (16:9)</option>
-          <option value="1080x1920">1080×1920 (9:16)</option>
-          <option value="1080x1080">1080×1080 (1:1)</option>
-          <option value="854x480">854×480 (быстрый)</option>
-        </select>
-      </label>
+      <button id="btnUndo" title="Отменить (Ctrl+Z)">↶</button>
+      <button id="btnRedo" title="Повторить (Ctrl+Shift+Z)">↷</button>
+      <button id="btnNew" title="Новый проект">Новый</button>
+      <select id="resolution" title="Формат проекта">
+        <option value="1280x720">16:9 · 720p</option>
+        <option value="1920x1080">16:9 · 1080p</option>
+        <option value="720x1280">9:16 · 720p (вертикальное)</option>
+        <option value="1080x1920">9:16 · 1080p</option>
+        <option value="1080x1080">1:1 · квадрат</option>
+        <option value="854x480">16:9 · 480p (быстро)</option>
+      </select>
       <button id="btnExport" class="primary">Экспорт</button>
     </div>
   </header>
@@ -33,6 +41,9 @@
         <input id="fileInput" type="file" accept="video/*,audio/*,image/*" multiple hidden>
         <button id="btnAddText" class="btn">+ Текст</button>
       </div>
+      <h2>Стикеры</h2>
+      <div id="stickers" class="stickers"></div>
+      <h2>Файлы</h2>
       <div id="assetList" class="asset-list"></div>
     </aside>
 
@@ -62,6 +73,7 @@
   <section class="timeline">
     <div class="tl-toolbar">
       <button id="btnSplit" title="Разрезать клип на указателе (S)">✂ Разрезать</button>
+      <button id="btnDup" title="Дублировать клип (Ctrl+D)">⧉ Дублировать</button>
       <button id="btnDelete" title="Удалить клип (Delete)">🗑 Удалить</button>
       <span class="spacer"></span>
       <label class="inline">
@@ -80,6 +92,10 @@
           <div class="tl-lane" data-track="video"></div>
         </div>
         <div class="tl-row">
+          <div class="tl-label">Накладка</div>
+          <div class="tl-lane" data-track="overlay"></div>
+        </div>
+        <div class="tl-row">
           <div class="tl-label">Текст</div>
           <div class="tl-lane" data-track="text"></div>
         </div>
@@ -92,6 +108,12 @@
     </div>
   </section>
 
+  <nav class="tabbar">
+    <button data-tab="timeline" class="on">Таймлайн</button>
+    <button data-tab="media">Медиа</button>
+    <button data-tab="props">Свойства</button>
+  </nav>
+
   <div id="overlay" class="overlay" hidden>
     <div class="card">
       <h3>Экспорт видео</h3>
@@ -100,6 +122,7 @@
       <div class="ov-actions"><button id="ovCancel">Отмена</button></div>
     </div>
   </div>
+  <div id="mediaPool" class="media-pool" aria-hidden="true"></div>
   <div id="toast" class="toast"></div>
 
   <script src="js/app.js"></script>
