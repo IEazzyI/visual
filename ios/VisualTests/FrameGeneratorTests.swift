@@ -104,7 +104,8 @@ final class FrameGeneratorTests: XCTestCase {
 
         let frames = try await readFrames(out)
         XCTAssertEqual(frames.count, 19, accuracy: 1, "10 исходных + 9 промежуточных кадров")
-        XCTAssertEqual(try await AVURLAsset(url: out).load(.duration).seconds, 1.0, accuracy: 0.2)
+        let outDuration = try await AVURLAsset(url: out).load(.duration).seconds
+        XCTAssertEqual(outDuration, 1.0, accuracy: 0.2)
 
         // кадры идут по порядку времени
         for i in 1..<frames.count { XCTAssertGreaterThan(frames[i].pts, frames[i - 1].pts) }
