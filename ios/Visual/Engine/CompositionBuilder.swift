@@ -103,7 +103,9 @@ enum CompositionBuilder {
             cursor = CMTimeAdd(cursor, outDur)
         }
         guard !mainLayers.isEmpty else { throw MediaError.exportFailed }
-        if let mainA, !mainEntries.isEmpty { audioTracks.append((mainA, mainEntries)) }
+        if let mainA {
+            if mainEntries.isEmpty { comp.removeTrack(mainA) } else { audioTracks.append((mainA, mainEntries)) }
+        }
 
         let total = cursor
         let totalSec = total.seconds
@@ -151,7 +153,9 @@ enum CompositionBuilder {
                                                     start: at.seconds, duration: outDur.seconds, clip: clip)
                 overlayLayers.append((layer, CMTimeRange(start: at, duration: outDur)))
             }
-            if let au, !entries.isEmpty { audioTracks.append((au, entries)) }
+            if let au {
+                if entries.isEmpty { comp.removeTrack(au) } else { audioTracks.append((au, entries)) }
+            }
         }
 
         // ---- музыка и звуки ----
@@ -173,7 +177,7 @@ enum CompositionBuilder {
                 }
                 entries.append(AudioEntry(clip: clip, range: CMTimeRange(start: at, duration: outDur)))
             }
-            if !entries.isEmpty { audioTracks.append((au, entries)) }
+            if entries.isEmpty { comp.removeTrack(au) } else { audioTracks.append((au, entries)) }
         }
 
         // ---- громкость и плавность звука ----
