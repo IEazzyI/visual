@@ -116,7 +116,8 @@ final class FrameGeneratorTests: XCTestCase {
         XCTAssertEqual(mid.cx, (a.cx + b.cx) / 2, accuracy: 3, "центр квадрата в промежуточном кадре: \(a.cx) \(mid.cx) \(b.cx)")
 
         if !r.usedFlow {
-            throw XCTSkip("Оптический поток недоступен на этом устройстве — проверена только смесь кадров")
+            print("FLOW-ERROR: \(r.flowError ?? "нет ошибки, но поток не применялся")")
+            throw XCTSkip("Оптический поток недоступен: \(r.flowError ?? "нет ошибки") — проверена только смесь кадров")
         }
         // с настоящим потоком квадрат не расплывается: почти все его пиксели на месте
         XCTAssertGreaterThan(mid.white, 450, "квадрат должен остаться целым (\(mid.white) из \(squareSize * squareSize))")

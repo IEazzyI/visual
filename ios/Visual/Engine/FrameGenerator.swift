@@ -10,6 +10,7 @@ enum FrameGenerator {
         let fps: Double
         let usedFlow: Bool      // false — оптический поток недоступен, кадры смешивались
         let hasAudio: Bool
+        let flowError: String?  // почему поток не сработал (если не сработал)
     }
 
     typealias Frame = (pb: CVPixelBuffer, pts: CMTime)
@@ -20,6 +21,7 @@ enum FrameGenerator {
         var sign: Float?
         var usedFlow = false
         var flowFailed = false
+        var flowError: String?
         var cancelled = false
         var failed: Error?
     }
@@ -180,7 +182,8 @@ enum FrameGenerator {
             throw writer.error ?? MediaError.exportFailed
         }
         progress(1)
-        return Output(duration: duration, fps: outFps, usedFlow: state.usedFlow, hasAudio: aIn != nil)
+        return Output(duration: duration, fps: outFps, usedFlow: state.usedFlow, hasAudio: aIn != nil,
+                      flowError: state.flowError)
     }
 
     // MARK: - кадры
@@ -214,8 +217,13 @@ enum FrameGenerator {
     private static func inbetweens(from a: Frame, to b: Frame, factor: Int, state: State, w: Int, h: Int) -> [Frame] {
         var flow: CVPixelBuffer?
         if !state.flowFailed {
-            flow = try? opticalFlow(a.pb, b.pb)
-            if flow == nil { state.flowFailed = true }
+            do {
+                flow = try opticalFlow(a.pb, b.pb)
+            } catch {
+                let ns = error as NSError
+                state.flowError = "\(ns.domain) \(ns.code): \(ns.localizedDescription)"
+                state.flowFailed = true
+            }
         }
         var cut = false
         var sign: Float = state.sign ?? 1
