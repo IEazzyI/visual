@@ -151,7 +151,8 @@ struct ToolPanel: View {
 struct FrameGenPanel: View {
     @EnvironmentObject var store: ProjectStore
     let id: UUID
-    @State private var factor = 2
+    @State private var target = 60
+    @State private var quality = RifeGenerator.Quality.fast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -168,18 +169,25 @@ struct FrameGenPanel: View {
                     .font(.caption).foregroundColor(Theme.muted)
             } else {
                 let fps = store.clip(id).flatMap { store.project.item($0.mediaID)?.fps } ?? 30
-                Text("Приложение дорисует промежуточные кадры между соседними: видео станет плавнее, а замедление перестанет дёргаться. Исходный клип остаётся в проекте, результат можно отменить кнопкой «Отменить».")
+                Text("Нейросеть достроит кадры до выбранной частоты: видео станет плавнее, а замедление перестанет дёргаться. Результат можно отменить кнопкой «Отменить».")
                     .font(.footnote).foregroundColor(Theme.muted)
-                Picker("Во сколько раз", selection: $factor) {
-                    Text("×2").tag(2)
-                    Text("×3").tag(3)
-                    Text("×4").tag(4)
+                let options = RifeGenerator.fpsOptions.filter { Double($0) > fps + 0.5 }
+                HStack {
+                    Text("Частота кадров").font(.footnote)
+                    Spacer()
+                    Picker("", selection: $target) {
+                        ForEach(options, id: \.self) { Text("\($0) FPS").tag($0) }
+                    }
+                    .tint(Theme.accent)
+                }
+                Picker("Качество", selection: $quality) {
+                    ForEach(RifeGenerator.Quality.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text(String(format: "%.0f → %.0f кадров/с (обработка до 1280 px по длинной стороне)", fps, fps * Double(factor)))
-                    .font(.footnote.monospacedDigit())
+                Text("Нейросеть RIFE, как в скрин-рекордере. «Баланс» и «Максимум» намного тяжелее «Быстро»: на длинных клипах могут идти очень долго. Держи приложение открытым.")
+                    .font(.caption).foregroundColor(Theme.muted)
                 Button {
-                    store.generateFrames(for: id, factor: factor)
+                    store.generateFrames(for: id, targetFPS: options.contains(target) ? target : (options.first ?? 60), quality: quality)
                 } label: {
                     Label("Сгенерировать кадры", systemImage: "sparkles")
                         .font(.footnote.weight(.semibold))

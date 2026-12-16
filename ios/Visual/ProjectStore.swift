@@ -462,23 +462,37 @@ final class ProjectStore: ObservableObject {
 
     // MARK: - генерация кадров
 
-    func generateFrames(for id: UUID, factor: Int) {
+    func generateFrames(for id: UUID, targetFPS: Int, quality: RifeGenerator.Quality) {
         guard generation == nil, let c = clip(id), let m = project.item(c.mediaID), m.kind == .video else { return }
         player.pause()
-        generation = GenerationState(clipID: id, progress: 0, factor: factor)
+        generation = GenerationState(clipID: id, progress: 0, factor: targetFPS)
         let fileName = UUID().uuidString + ".mov"
         let src = Storage.url(m.fileName)
         let out = Storage.url(fileName)
+        let report: (Double) -> Void = { p in
+            DispatchQueue.main.async {
+                if self.generation?.clipID == id { self.generation?.progress = p }
+            }
+        }
         genTask = Task {
             do {
-                let r = try await FrameGenerator.generate(
-                    source: src, start: c.sourceStart, duration: c.sourceDuration, factor: factor,
-                    hasAudio: m.hasAudio, output: out) { p in
-                    DispatchQueue.main.async {
-                        if self.generation?.clipID == id { self.generation?.progress = p }
-                    }
+                var note: String?
+                let result: (duration: Double, fps: Double, hasAudio: Bool)
+                do {
+                    let r = try await RifeGenerator.generate(
+                        source: src, start: c.sourceStart, duration: c.sourceDuration, targetFPS: targetFPS,
+                        quality: quality, hasAudio: m.hasAudio, output: out, progress: report)
+                    result = (r.duration, r.fps, r.hasAudio)
+                } catch let e as RifeGenerator.ModelError {
+                    // нейросеть недоступна на этом устройстве: запасной вариант без неё
+                    note = "Нейросеть RIFE недоступна (\(e.message)), кадры построены запасным способом."
+                    let factor = max(2, min(8, Int((Double(targetFPS) / max(m.fps, 1)).rounded())))
+                    let r = try await FrameGenerator.generate(
+                        source: src, start: c.sourceStart, duration: c.sourceDuration, factor: factor,
+                        hasAudio: m.hasAudio, output: out, progress: report)
+                    result = (r.duration, r.fps, r.hasAudio)
                 }
-                await MainActor.run { self.finishGeneration(id: id, original: c, source: m, fileName: fileName, result: r) }
+                await MainActor.run { self.finishGeneration(id: id, original: c, source: m, fileName: fileName, result: result, note: note) }
             } catch is CancellationError {
                 await MainActor.run {
                     self.generation = nil
@@ -497,7 +511,8 @@ final class ProjectStore: ObservableObject {
         genTask?.cancel()
     }
 
-    private func finishGeneration(id: UUID, original: Clip, source: MediaItem, fileName: String, result: FrameGenerator.Output) {
+    private func finishGeneration(id: UUID, original: Clip, source: MediaItem, fileName: String,
+                                  result: (duration: Double, fps: Double, hasAudio: Bool), note: String?) {
         generation = nil
         // если клип за это время изменили или удалили, результат не подставляем
         guard let now = clip(id), now.mediaID == original.mediaID,
@@ -517,9 +532,7 @@ final class ProjectStore: ObservableObject {
             $0.sourceDuration = result.duration
         }
         loadThumb(media)
-        toast(result.usedFlow
-              ? "Готово: \(Int(result.fps)) кадров/с"
-              : "Готово, но оптический поток недоступен: кадры смешаны. Результат хуже, чем обычно.")
+        toast(note ?? "Готово: \(Int(result.fps)) кадров/с")
     }
 
     // MARK: - обрезка краёв

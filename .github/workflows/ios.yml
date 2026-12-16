@@ -23,7 +23,7 @@ jobs:
           set -o pipefail
           DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+[A-Za-z ]*' | sed 's/ *$//')
           echo "Симулятор: $DEVICE"
-          xcodebuild test -project Visual.xcodeproj -scheme Visual \
+          xcodebuild test -skipPackagePluginValidation -project Visual.xcodeproj -scheme Visual \
             -destination "platform=iOS Simulator,name=$DEVICE" \
             -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tail -n 150
@@ -42,7 +42,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild -project Visual.xcodeproj -scheme Visual -configuration Release \
+          xcodebuild -skipPackagePluginValidation -project Visual.xcodeproj -scheme Visual -configuration Release \
             -sdk iphoneos -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tail -n 150

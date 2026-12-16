@@ -4,6 +4,10 @@ options:
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
+packages:
+  RifeMetal:
+    url: https://github.com/cinemore/rife-metal.git
+    from: 0.1.8
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -15,6 +19,9 @@ targets:
     platform: iOS
     sources:
       - Visual
+    dependencies:
+      - package: RifeMetal
+        product: RifeMetal
     info:
       path: Info.plist
       properties:
