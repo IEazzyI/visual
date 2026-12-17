@@ -34,16 +34,31 @@ enum RifeGenerator {
     static func generate(source: URL, start: Double, duration: Double, targetFPS: Int,
                          quality: Quality, hasAudio: Bool, output: URL,
                          progress: @escaping (Double) -> Void) async throws -> Output {
+        try Task.checkCancellation()
+        guard start.isFinite, duration.isFinite, start >= 0, duration > 0,
+              fpsOptions.contains(targetFPS) else {
+            throw ModelError(message: "Некорректная частота кадров или длительность клипа.")
+        }
         let asset = AVURLAsset(url: source)
+        var completed = false
+        defer { if !completed { try? FileManager.default.removeItem(at: output) } }
         let videoOnly = FileManager.default.temporaryDirectory
             .appendingPathComponent("rife-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: videoOnly) }
 
         let realDuration = try await renderVideo(asset: asset, destination: videoOnly, start: start,
                                                  duration: duration, targetFPS: targetFPS,
-                                                 quality: quality, progress: progress)
+                                                 quality: quality, progress: { progress($0 * 0.9) })
+        try Task.checkCancellation()
+        progress(0.92)
         let audio = try await muxAudio(video: videoOnly, original: asset, start: start,
                                        duration: realDuration, wantAudio: hasAudio, destination: output)
+        try Task.checkCancellation()
+        progress(0.96)
+        try await Exporter.verifyVideo(url: output, fps: targetFPS, duration: realDuration)
+        try Task.checkCancellation()
+        completed = true
+        progress(1)
         return Output(duration: realDuration, fps: Double(targetFPS), hasAudio: audio)
     }
 
@@ -58,9 +73,12 @@ enum RifeGenerator {
         let transform = try await track.load(.preferredTransform)
         let sourceRate = try await track.load(.estimatedDataRate)
 
-        let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 90000),
-                                duration: CMTime(seconds: duration, preferredTimescale: 90000))
-        let total = max(duration, 0.001)
+        let requested = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 90000),
+                                    duration: CMTime(seconds: duration, preferredTimescale: 90000))
+        let available = try await track.load(.timeRange)
+        let range = requested.intersection(available)
+        guard range.duration.seconds.isFinite, range.duration.seconds > 0 else { throw MediaError.unreadable }
+        let total = range.duration.seconds
         let targetFrameCount = Int(ceil(total * outputFPS))
 
         let reader = try AVAssetReader(asset: asset)
@@ -68,6 +86,7 @@ enum RifeGenerator {
         let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         ])
+        readerOutput.alwaysCopiesSampleData = false
         guard reader.canAdd(readerOutput) else { throw MediaError.unreadable }
         reader.add(readerOutput)
         try? FileManager.default.removeItem(at: destination)
@@ -81,6 +100,7 @@ enum RifeGenerator {
         var previousTime: Double?
         var nextIndex = 0
         var lastFrame: CVPixelBuffer?
+        var lastActivity = Date()
 
         func outputTime(_ i: Int) -> CMTime { CMTime(value: CMTimeValue(i) * 1000, timescale: timescale) }
 
@@ -88,12 +108,17 @@ enum RifeGenerator {
             guard let writer, let videoInput, let adaptor else { throw MediaError.exportFailed }
             while !videoInput.isReadyForMoreMediaData {
                 if Task.isCancelled { throw CancellationError() }
-                if writer.status == .failed { throw writer.error ?? MediaError.exportFailed }
+                if writer.status == .failed || writer.status == .cancelled { throw writer.error ?? MediaError.exportFailed }
+                if Date().timeIntervalSince(lastActivity) > 60 {
+                    throw ModelError(message: "Кодировщик не отвечает.")
+                }
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
+            try Task.checkCancellation()
             guard adaptor.append(buffer, withPresentationTime: time) else {
                 throw writer.error ?? MediaError.exportFailed
             }
+            lastActivity = Date()
         }
 
         func fail(_ e: Error) -> Error {
@@ -108,13 +133,14 @@ enum RifeGenerator {
                 if Task.isCancelled { throw CancellationError() }
                 guard let frame = CMSampleBufferGetImageBuffer(sample) else { continue }
                 let sampleTime = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-                lastFrame = frame
+                guard sampleTime.isFinite else { continue }
 
                 if writer == nil {
                     let width = CVPixelBufferGetWidth(frame)
                     let height = CVPixelBufferGetHeight(frame)
-                    let bitrate = Int(min(max(sourceRate * 2, 8_000_000), 60_000_000))
-                    let w = try AVAssetWriter(url: destination, fileType: .mp4)
+                    let sourceBitrate = sourceRate.isFinite ? Double(sourceRate) : 8_000_000
+                    let bitrate = Int(min(max(sourceBitrate * 2, 8_000_000), 100_000_000))
+                    let w = try AVAssetWriter(outputURL: destination, fileType: .mp4)
                     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
                         AVVideoCodecKey: AVVideoCodecType.hevc,
                         AVVideoWidthKey: width,
@@ -123,8 +149,10 @@ enum RifeGenerator {
                             AVVideoAverageBitRateKey: bitrate,
                             AVVideoExpectedSourceFrameRateKey: targetFPS,
                             AVVideoMaxKeyFrameIntervalKey: targetFPS,
+                            AVVideoAllowFrameReorderingKey: false
                         ],
                     ])
+                    input.expectsMediaDataInRealTime = false
                     input.transform = transform
                     input.mediaTimeScale = timescale
                     let pa = AVAssetWriterInputPixelBufferAdaptor(
@@ -157,6 +185,7 @@ enum RifeGenerator {
                         throw ModelError(message: "RIFE: \(error.localizedDescription)")
                     }
                     writer = w; videoInput = input; adaptor = pa; stream = rifeStream
+                    lastFrame = frame
                     firstTime = sampleTime
                     previousTime = 0
                     try await append(frame, at: outputTime(0))
@@ -164,7 +193,8 @@ enum RifeGenerator {
                     continue
                 }
 
-                guard let origin = firstTime, let prev = previousTime, let stream else { continue }
+                guard let origin = firstTime, let prev = previousTime, let stream,
+                      let previousFrame = lastFrame else { continue }
                 let current = sampleTime - origin
                 let gap = current - prev
                 guard gap > 0 else { continue }
@@ -185,11 +215,24 @@ enum RifeGenerator {
                     nextIndex += 1
                 }
 
-                let generated = try stream.push(frame, timesteps: timesteps)
+                // Не смешиваем кадры с разных планов, а также не создаём сотни
+                // больших буферов одновременно на разрывах VFR/видеопотока.
+                let pixels = CVPixelBufferGetWidth(frame) * CVPixelBufferGetHeight(frame)
+                let maxBatch = max(3, min(12, 96_000_000 / max(1, pixels * 4)))
+                let hold = gap > 0.25 || isSceneCut(previousFrame, frame)
+                // Не подменяем интерполяцию обычным повтором кадров из-за нехватки памяти.
+                guard hold || timesteps.count <= maxBatch else {
+                    throw ModelError(message: "Слишком много промежуточных кадров для этого разрешения. Выберите меньший FPS или исходник меньшего размера.")
+                }
+                let generated = try autoreleasepool { try stream.push(frame, timesteps: hold ? [] : timesteps) }
+                try Task.checkCancellation()
+                lastActivity = Date()
                 var gi = 0
                 for target in targets {
                     if target.t == nil {
                         try await append(frame, at: outputTime(target.index))
+                    } else if hold {
+                        try await append(previousFrame, at: outputTime(target.index))
                     } else {
                         guard gi < generated.count else { throw ModelError(message: "Модель вернула недостаточно кадров.") }
                         try await append(generated[gi], at: outputTime(target.index))
@@ -197,6 +240,7 @@ enum RifeGenerator {
                     }
                 }
                 previousTime = current
+                lastFrame = frame
                 progress(min(max(current / total, 0), 1))
             }
 
@@ -206,14 +250,48 @@ enum RifeGenerator {
                 try await append(lastFrame, at: outputTime(nextIndex))
                 nextIndex += 1
             }
-            progress(1)
+            try Task.checkCancellation()
             videoInput.markAsFinished()
-            await writer.finishWriting()
+            // Последний кадр может быть неполным: не растягиваем звук и таймлайн
+            // до следующего полного кадра.
+            writer.endSession(atSourceTime: CMTime(seconds: total, preferredTimescale: 90000))
+            await withTaskCancellationHandler(operation: {
+                await writer.finishWriting()
+            }, onCancel: {
+                if writer.status == .writing { writer.cancelWriting() }
+            })
+            try Task.checkCancellation()
             guard writer.status == .completed else { throw writer.error ?? MediaError.exportFailed }
         } catch {
             throw fail(error)
         }
-        return Double(targetFrameCount) / outputFPS
+        return total
+    }
+
+    /// Быстрая консервативная оценка смены плана по редкой сетке BGRA.
+    /// Это эвристика; при сильной смене изображения промежуток удерживает прежний кадр.
+    static func isSceneCut(_ a: CVPixelBuffer, _ b: CVPixelBuffer) -> Bool {
+        let w = CVPixelBufferGetWidth(a), h = CVPixelBufferGetHeight(a)
+        guard w == CVPixelBufferGetWidth(b), h == CVPixelBufferGetHeight(b),
+              CVPixelBufferGetPixelFormatType(a) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_32BGRA else { return true }
+        CVPixelBufferLockBaseAddress(a, .readOnly)
+        CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer {
+            CVPixelBufferUnlockBaseAddress(b, .readOnly)
+            CVPixelBufferUnlockBaseAddress(a, .readOnly)
+        }
+        guard let pa = CVPixelBufferGetBaseAddress(a)?.assumingMemoryBound(to: UInt8.self),
+              let pb = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return false }
+        let sa = CVPixelBufferGetBytesPerRow(a), sb = CVPixelBufferGetBytesPerRow(b)
+        var sum = 0, samples = 0
+        for y in stride(from: 0, to: h, by: max(1, h / 32)) {
+            for x in stride(from: 0, to: w, by: max(1, w / 32)) {
+                for c in 0..<3 { sum += abs(Int(pa[y * sa + x * 4 + c]) - Int(pb[y * sb + x * 4 + c])) }
+                samples += 3
+            }
+        }
+        return samples > 0 && Double(sum) / Double(samples) > 65
     }
 
     // MARK: - звук
@@ -250,9 +328,15 @@ enum RifeGenerator {
         try? FileManager.default.removeItem(at: destination)
         session.outputURL = destination
         session.outputFileType = .mov
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            session.exportAsynchronously { c.resume() }
-        }
+        try Task.checkCancellation()
+        await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                session.exportAsynchronously { c.resume() }
+            }
+        }, onCancel: {
+            session.cancelExport()
+        })
+        try Task.checkCancellation()
         guard session.status == .completed else { throw session.error ?? MediaError.exportFailed }
         return hasAudio
     }

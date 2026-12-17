@@ -153,14 +153,14 @@ struct TopBar: View {
                     .background(Theme.accent).foregroundColor(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
-            .disabled(store.project.main.isEmpty)
+            .disabled(store.project.main.isEmpty || store.generation != nil || store.busy)
         }
         .foregroundColor(.white)
         .padding(.horizontal, 12)
         .frame(height: 44)
         .background(Theme.panel)
-        .confirmationDialog("Начать новый проект? Текущий проект и загруженные файлы будут удалены.", isPresented: $confirmNew, titleVisibility: .visible) {
-            Button("Удалить и начать заново", role: .destructive) { store.newProject() }
+        .confirmationDialog("Начать новый проект? Таймлайн будет очищен. Операцию можно отменить, пока приложение открыто.", isPresented: $confirmNew, titleVisibility: .visible) {
+            Button("Начать заново", role: .destructive) { store.newProject() }
             Button("Отмена", role: .cancel) {}
         }
     }

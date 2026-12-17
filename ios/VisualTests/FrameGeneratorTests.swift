@@ -216,4 +216,36 @@ final class FrameGeneratorTests: XCTestCase {
         // с настоящим потоком квадрат не расплывается: почти все его пиксели на месте
         XCTAssertGreaterThan(mid.white, 450, "квадрат должен остаться целым (\(mid.white) из \(squareSize * squareSize))")
     }
+
+    func testRifeSceneCutDetection() {
+        let first = frameBuffer(x0: 20)
+        let moved = frameBuffer(x0: 28)
+        let white = FrameGenerator.newBuffer(w: size, h: size)!
+        CVPixelBufferLockBaseAddress(white, [])
+        memset(CVPixelBufferGetBaseAddress(white)!, 255, CVPixelBufferGetBytesPerRow(white) * size)
+        CVPixelBufferUnlockBaseAddress(white, [])
+        XCTAssertFalse(RifeGenerator.isSceneCut(first, moved))
+        XCTAssertTrue(RifeGenerator.isSceneCut(first, white))
+    }
+
+    func testRife120FPSOnPhysicalDevice() async throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("RIFE требует проверку нейросети на физическом iPhone")
+        #else
+        let source = Storage.url("rife-test-\(UUID().uuidString).mov")
+        let output = Storage.url("rife-test-\(UUID().uuidString).mov")
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            try? FileManager.default.removeItem(at: output)
+        }
+        try await makeMovingSquare(to: source, frames: 30, fps: 30)
+        let result = try await RifeGenerator.generate(source: source, start: 0, duration: 1,
+                                                        targetFPS: 120, quality: .fast,
+                                                        hasAudio: false, output: output) { _ in }
+        XCTAssertEqual(result.fps, 120, accuracy: 0.1)
+        XCTAssertEqual(result.duration, 1, accuracy: 0.03)
+        let frames = try await readFrames(output)
+        XCTAssertEqual(frames.count, 120, accuracy: 1)
+        #endif
+    }
 }

@@ -201,7 +201,8 @@ final class ProjectStore: ObservableObject {
     func newProject() {
         pauseIfNeeded()
         checkpoint()
-        for m in project.media { try? FileManager.default.removeItem(at: Storage.url(m.fileName)) }
+        // Undo хранит ссылки на оригинальные файлы; удалять их здесь нельзя.
+        // Очистка диска должна учитывать всю историю и активные операции.
         project = Project(aspect: project.aspect)
         selection = nil
         thumbs = [:]
@@ -463,7 +464,9 @@ final class ProjectStore: ObservableObject {
     // MARK: - генерация кадров
 
     func generateFrames(for id: UUID, targetFPS: Int, quality: RifeGenerator.Quality) {
-        guard generation == nil, let c = clip(id), let m = project.item(c.mediaID), m.kind == .video else { return }
+        guard generation == nil, !busy,
+              let c = clip(id), let m = project.item(c.mediaID), m.kind == .video,
+              RifeGenerator.fpsOptions.contains(targetFPS), Double(targetFPS) > m.fps + 0.5 else { return }
         player.pause()
         generation = GenerationState(clipID: id, progress: 0, factor: targetFPS)
         let fileName = UUID().uuidString + ".mov"
@@ -471,37 +474,28 @@ final class ProjectStore: ObservableObject {
         let out = Storage.url(fileName)
         let report: (Double) -> Void = { p in
             DispatchQueue.main.async {
-                if self.generation?.clipID == id { self.generation?.progress = p }
+                if self.generation?.clipID == id {
+                    let previous = self.generation?.progress ?? 0
+                    self.generation?.progress = max(previous, p)
+                }
             }
         }
         genTask = Task {
             do {
-                var note: String?
-                let result: (duration: Double, fps: Double, hasAudio: Bool)
-                do {
-                    let r = try await RifeGenerator.generate(
-                        source: src, start: c.sourceStart, duration: c.sourceDuration, targetFPS: targetFPS,
-                        quality: quality, hasAudio: m.hasAudio, output: out, progress: report)
-                    result = (r.duration, r.fps, r.hasAudio)
-                } catch let e as RifeGenerator.ModelError {
-                    // нейросеть недоступна на этом устройстве: запасной вариант без неё
-                    note = "Нейросеть RIFE недоступна (\(e.message)), кадры построены запасным способом."
-                    let factor = max(2, min(8, Int((Double(targetFPS) / max(m.fps, 1)).rounded())))
-                    let r = try await FrameGenerator.generate(
-                        source: src, start: c.sourceStart, duration: c.sourceDuration, factor: factor,
-                        hasAudio: m.hasAudio, output: out, progress: report)
-                    result = (r.duration, r.fps, r.hasAudio)
-                }
-                await MainActor.run { self.finishGeneration(id: id, original: c, source: m, fileName: fileName, result: result, note: note) }
-            } catch is CancellationError {
+                let result = try await RifeGenerator.generate(
+                    source: src, start: c.sourceStart, duration: c.sourceDuration, targetFPS: targetFPS,
+                    quality: quality, hasAudio: m.hasAudio, output: out, progress: report)
+                try Task.checkCancellation()
                 await MainActor.run {
-                    self.generation = nil
-                    self.toast("Генерация кадров отменена")
+                    self.finishGeneration(id: id, original: c, source: m, fileName: fileName, result: result)
                 }
             } catch {
+                try? FileManager.default.removeItem(at: out)
+                let cancelled = Task.isCancelled || error is CancellationError
                 await MainActor.run {
                     self.generation = nil
-                    self.toast("Не удалось создать кадры: \(error.localizedDescription)")
+                    self.genTask = nil
+                    self.toast(cancelled ? "Генерация кадров отменена" : "Не удалось создать кадры: \(error.localizedDescription)")
                 }
             }
         }
@@ -512,9 +506,10 @@ final class ProjectStore: ObservableObject {
     }
 
     private func finishGeneration(id: UUID, original: Clip, source: MediaItem, fileName: String,
-                                  result: (duration: Double, fps: Double, hasAudio: Bool), note: String?) {
+                                  result: RifeGenerator.Output) {
         generation = nil
-        // если клип за это время изменили или удалили, результат не подставляем
+        genTask = nil
+        // Не подменяем изменённый/удалённый клип и не теряем уже применённый монтаж.
         guard let now = clip(id), now.mediaID == original.mediaID,
               now.sourceStart == original.sourceStart, now.sourceDuration == original.sourceDuration else {
             try? FileManager.default.removeItem(at: Storage.url(fileName))
@@ -532,7 +527,7 @@ final class ProjectStore: ObservableObject {
             $0.sourceDuration = result.duration
         }
         loadThumb(media)
-        toast(note ?? "Готово: \(Int(result.fps)) кадров/с")
+        toast("Готово: \(Int(result.fps)) кадров/с")
     }
 
     // MARK: - обрезка краёв

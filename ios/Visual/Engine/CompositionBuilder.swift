@@ -44,7 +44,7 @@ enum CompositionBuilder {
         var range: CMTimeRange
     }
 
-    static func build(project source: Project, renderScale: CGFloat = 1) async throws -> BuiltComposition? {
+    static func build(project source: Project, renderScale: CGFloat = 1, frameRate: Int? = nil) async throws -> BuiltComposition? {
         var project = source
         project.normalize()
         guard !project.main.isEmpty else { return nil }
@@ -87,9 +87,11 @@ enum CompositionBuilder {
                 let aAvail = try await at.load(.timeRange)
                 let aSrc = src.intersection(aAvail)
                 if !aSrc.isEmpty {
-                    try mainA.insertTimeRange(aSrc, of: at, at: cursor)
+                    let aOffset = CMTimeMultiplyByFloat64(CMTimeSubtract(aSrc.start, src.start), multiplier: 1 / clip.speed)
+                    let aStart = CMTimeAdd(cursor, aOffset)
+                    try mainA.insertTimeRange(aSrc, of: at, at: aStart)
                     if clip.speed != 1 {
-                        mainA.scaleTimeRange(CMTimeRange(start: cursor, duration: aSrc.duration),
+                        mainA.scaleTimeRange(CMTimeRange(start: aStart, duration: aSrc.duration),
                                              toDuration: CMTimeMultiplyByFloat64(aSrc.duration, multiplier: 1 / clip.speed))
                     }
                     mainEntries.append(AudioEntry(clip: clip, range: CMTimeRange(start: cursor, duration: outDur)))
@@ -140,9 +142,11 @@ enum CompositionBuilder {
                     let aAvail = try await atr.load(.timeRange)
                     let aSrc = src.intersection(aAvail)
                     if !aSrc.isEmpty {
-                        try au.insertTimeRange(aSrc, of: atr, at: at)
+                        let aOffset = CMTimeMultiplyByFloat64(CMTimeSubtract(aSrc.start, src.start), multiplier: 1 / clip.speed)
+                        let aStart = CMTimeAdd(at, aOffset)
+                        try au.insertTimeRange(aSrc, of: atr, at: aStart)
                         if clip.speed != 1 {
-                            au.scaleTimeRange(CMTimeRange(start: at, duration: aSrc.duration),
+                            au.scaleTimeRange(CMTimeRange(start: aStart, duration: aSrc.duration),
                                               toDuration: CMTimeMultiplyByFloat64(aSrc.duration, multiplier: 1 / clip.speed))
                         }
                         entries.append(AudioEntry(clip: clip, range: CMTimeRange(start: at, duration: outDur)))
@@ -235,9 +239,10 @@ enum CompositionBuilder {
         let size = project.aspect.size
         let vc = AVMutableVideoComposition()
         vc.customVideoCompositorClass = VisualCompositor.self
-        // 60 кадров/с, если в проекте есть клипы с досозданными кадрами, иначе 30
-        let usedFps = (project.main + project.overlays).compactMap { project.item($0.mediaID)?.fps }.max() ?? 30
-        vc.frameDuration = CMTime(value: 1, timescale: usedFps >= 50 ? 60 : 30)
+        // Один и тот же явный FPS проходит от настроек до композитора и кодировщика.
+        let fps = ExportSettings.validFrameRate(frameRate ?? ExportSettings.recommendedFPS(for: project))
+        vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
+        vc.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
         vc.renderSize = CGSize(width: (size.width * renderScale / 2).rounded() * 2,
                                height: (size.height * renderScale / 2).rounded() * 2)
         vc.instructions = instructions

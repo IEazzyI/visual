@@ -172,12 +172,20 @@ struct FrameGenPanel: View {
                 Text("Нейросеть достроит кадры до выбранной частоты: видео станет плавнее, а замедление перестанет дёргаться. Результат можно отменить кнопкой «Отменить».")
                     .font(.footnote).foregroundColor(Theme.muted)
                 let options = RifeGenerator.fpsOptions.filter { Double($0) > fps + 0.5 }
+                if options.isEmpty {
+                    Text("Клип уже имеет максимальную поддерживаемую частоту кадров.")
+                        .font(.footnote).foregroundColor(Theme.muted)
+                }
                 HStack {
                     Text("Частота кадров").font(.footnote)
                     Spacer()
-                    Picker("", selection: $target) {
+                    Picker("", selection: Binding(
+                        get: { options.contains(target) ? target : (options.first ?? 120) },
+                        set: { target = $0 }
+                    )) {
                         ForEach(options, id: \.self) { Text("\($0) FPS").tag($0) }
                     }
+                    .disabled(options.isEmpty)
                     .tint(Theme.accent)
                 }
                 Picker("Качество", selection: $quality) {
@@ -187,14 +195,15 @@ struct FrameGenPanel: View {
                 Text("Нейросеть RIFE, как в скрин-рекордере. «Баланс» и «Максимум» намного тяжелее «Быстро»: на длинных клипах могут идти очень долго. Держи приложение открытым.")
                     .font(.caption).foregroundColor(Theme.muted)
                 Button {
-                    store.generateFrames(for: id, targetFPS: options.contains(target) ? target : (options.first ?? 60), quality: quality)
+                    guard let chosen = options.contains(target) ? target : options.first else { return }
+                    store.generateFrames(for: id, targetFPS: chosen, quality: quality)
                 } label: {
                     Label("Сгенерировать кадры", systemImage: "sparkles")
                         .font(.footnote.weight(.semibold))
                         .frame(maxWidth: .infinity).padding(.vertical, 11)
                         .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(store.generation != nil)
+                .disabled(store.generation != nil || options.isEmpty || store.busy)
             }
         }
     }
